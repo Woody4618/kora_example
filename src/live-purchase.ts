@@ -11,8 +11,6 @@ import { KoraClient } from "@solana/kora";
 import {
   createKeyPairSignerFromBytes,
   getBase58Encoder,
-  createSolanaRpc,
-  createSolanaRpcSubscriptions,
   createNoopSigner,
   address,
   getBase64EncodedWireTransaction,
@@ -27,6 +25,7 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
   appendTransactionMessageInstructions,
 } from "@solana/kit";
+import { createClient } from "@solana/kit-client-rpc";
 import {
   updateOrAppendSetComputeUnitLimitInstruction,
   updateOrAppendSetComputeUnitPriceInstruction,
@@ -41,21 +40,33 @@ const KORA_RPC_URL = "https://kora-example-1-production.up.railway.app/";
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
 const SOLANA_WS_URL = process.env.SOLANA_WS_URL ?? "wss://api.mainnet-beta.solana.com";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-
-const CONFIG = {
-  computeUnitLimit: 300_000,
-  computeUnitPrice: 100_000n as MicroLamports,
-};
+const COMPUTE_UNIT_PRICE = 100_000n as MicroLamports;
+const COMPUTE_UNIT_LIMIT = 300_000;
 
 function stripSignerMeta(ix: Instruction): Instruction {
   if (!ix.accounts) return ix;
   return {
     ...ix,
-    accounts: ix.accounts.map((meta) => ({
-      address: meta.address,
-      role: meta.role,
-    })),
+    accounts: ix.accounts.map((meta) => ({ address: meta.address, role: meta.role })),
   };
+}
+
+function buildTxMessage(
+  feePayer: ReturnType<typeof createNoopSigner>,
+  blockhash: string,
+  instructions: Instruction[],
+) {
+  return pipe(
+    createTransactionMessage({ version: 0 }),
+    (tx) => setTransactionMessageFeePayerSigner(feePayer, tx),
+    (tx) => setTransactionMessageLifetimeUsingBlockhash(
+      { blockhash: blockhash as Blockhash, lastValidBlockHeight: 0n },
+      tx,
+    ),
+    (tx) => updateOrAppendSetComputeUnitPriceInstruction(COMPUTE_UNIT_PRICE, tx),
+    (tx) => updateOrAppendSetComputeUnitLimitInstruction(COMPUTE_UNIT_LIMIT, tx),
+    (tx) => appendTransactionMessageInstructions(instructions, tx),
+  );
 }
 
 async function main() {
@@ -71,53 +82,46 @@ async function main() {
   const productName = process.env.PRODUCT_NAME;
   const tableNumber = Number(process.env.TABLE_NUMBER ?? "1");
   const storeAuthority = process.env.STORE_AUTHORITY;
-
   if (!storeName || !productName || !storeAuthority) {
     throw new Error("Missing STORE_NAME, PRODUCT_NAME, or STORE_AUTHORITY");
   }
 
-  const buyer = await createKeyPairSignerFromBytes(
-    getBase58Encoder().encode(secret),
-  );
-
-  console.log("[1/6] Connecting to Kora:", KORA_RPC_URL);
+  // 1. Set up clients
+  console.log("[1/5] Setting up clients");
+  const buyer = await createKeyPairSignerFromBytes(getBase58Encoder().encode(secret));
   const kora = new KoraClient({ rpcUrl: KORA_RPC_URL });
+  const client = createClient({
+    url: SOLANA_RPC_URL,
+    payer: buyer,
+    rpcSubscriptionsConfig: { url: SOLANA_WS_URL },
+  });
+
   const { signer_address } = await kora.getPayerSigner();
+  const feePayer = createNoopSigner(address(signer_address));
   console.log("  Buyer:", buyer.address);
   console.log("  Kora fee payer:", signer_address);
 
-  console.log("\n[2/6] Building make_purchase instruction");
+  // 2. Build the purchase instruction
+  console.log("\n[2/5] Building make_purchase instruction");
   console.log("  Store:", storeName, "| Product:", productName, "| Table:", tableNumber);
 
-  const mint = address(USDC_MINT);
   const purchaseIx = await getMakePurchaseInstructionAsync({
     signer: buyer,
     authority: address(storeAuthority),
-    mint,
+    mint: address(USDC_MINT),
     storeName,
     productName,
     tableNumber,
   });
 
-  console.log("\n[3/6] Estimating fee");
-  const noopSigner = createNoopSigner(address(signer_address));
+  // 3. Estimate the fee in USDC
+  console.log("\n[3/5] Estimating Kora fee in USDC");
   const estimateBlockhash = await kora.getBlockhash();
-
-  const estimateTx = pipe(
-    createTransactionMessage({ version: 0 }),
-    (tx) => setTransactionMessageFeePayerSigner(noopSigner, tx),
-    (tx) =>
-      setTransactionMessageLifetimeUsingBlockhash(
-        { blockhash: estimateBlockhash.blockhash as Blockhash, lastValidBlockHeight: 0n },
-        tx,
-      ),
-    (tx) => updateOrAppendSetComputeUnitPriceInstruction(CONFIG.computeUnitPrice, tx),
-    (tx) => updateOrAppendSetComputeUnitLimitInstruction(CONFIG.computeUnitLimit, tx),
-    (tx) => appendTransactionMessageInstructions([purchaseIx], tx),
+  const estimateWire = getBase64EncodedWireTransaction(
+    await partiallySignTransactionMessageWithSigners(
+      buildTxMessage(feePayer, estimateBlockhash.blockhash, [purchaseIx]),
+    ),
   );
-
-  const signedEstimate = await partiallySignTransactionMessageWithSigners(estimateTx);
-  const estimateWire = getBase64EncodedWireTransaction(signedEstimate);
 
   const paymentInfo = await kora.getPaymentInstruction({
     transaction: estimateWire,
@@ -126,48 +130,33 @@ async function main() {
   });
   console.log("  Fee:", paymentInfo.payment_amount.toString(), "USDC token units");
 
-  console.log("\n[4/6] Building final transaction");
+  // 4. Build the final transaction with payment
+  console.log("\n[4/5] Building final transaction");
   const finalBlockhash = await kora.getBlockhash();
-
-  const finalTx = pipe(
-    createTransactionMessage({ version: 0 }),
-    (tx) => setTransactionMessageFeePayerSigner(noopSigner, tx),
-    (tx) =>
-      setTransactionMessageLifetimeUsingBlockhash(
-        { blockhash: finalBlockhash.blockhash as Blockhash, lastValidBlockHeight: 0n },
-        tx,
-      ),
-    (tx) => updateOrAppendSetComputeUnitPriceInstruction(CONFIG.computeUnitPrice, tx),
-    (tx) => updateOrAppendSetComputeUnitLimitInstruction(CONFIG.computeUnitLimit, tx),
-    (tx) =>
-      appendTransactionMessageInstructions(
-        [purchaseIx, stripSignerMeta(paymentInfo.payment_instruction)],
-        tx,
-      ),
+  const finalWire = getBase64EncodedWireTransaction(
+    await partiallySignTransactionMessageWithSigners(
+      buildTxMessage(feePayer, finalBlockhash.blockhash, [
+        purchaseIx,
+        stripSignerMeta(paymentInfo.payment_instruction),
+      ]),
+    ),
   );
 
-  const signedTx = await partiallySignTransactionMessageWithSigners(finalTx);
-  const finalWire = getBase64EncodedWireTransaction(signedTx);
-
-  console.log("\n[5/6] Kora co-signing & sending to Solana");
+  // 5. Kora co-signs, then send via Kit client
+  console.log("\n[5/5] Kora co-signing & sending to Solana");
   const { signed_transaction } = await kora.signTransaction({
     transaction: finalWire,
     signer_key: signer_address,
   });
 
-  const rpc = createSolanaRpc(SOLANA_RPC_URL);
-  const rpcSubscriptions = createSolanaRpcSubscriptions(SOLANA_WS_URL);
-
-  const signature = await rpc
-    .sendTransaction(signed_transaction as Base64EncodedWireTransaction, {
-      encoding: "base64",
-    })
+  const signature = await client.rpc
+    .sendTransaction(signed_transaction as Base64EncodedWireTransaction, { encoding: "base64" })
     .send();
 
-  console.log("\n[6/6] Confirming...");
+  console.log("  Confirming...");
   const confirmTransaction = createRecentSignatureConfirmationPromiseFactory({
-    rpc,
-    rpcSubscriptions,
+    rpc: client.rpc,
+    rpcSubscriptions: client.rpcSubscriptions,
   });
   await confirmTransaction({
     commitment: "confirmed",

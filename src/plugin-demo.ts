@@ -68,8 +68,11 @@ async function main() {
   console.log("  Purchase confirmed!");
   console.log("========================================\n");
   console.log("Signature:", result.context.signature);
+  const explorerParams = rpcUrl.includes("127.0.0.1") || rpcUrl.includes("localhost")
+    ? `?cluster=custom&customUrl=${encodeURIComponent(rpcUrl)}`
+    : "";
   console.log(
-    `Explorer:  https://explorer.solana.com/tx/${result.context.signature}`,
+    `Explorer:  https://explorer.solana.com/tx/${result.context.signature}${explorerParams}`,
   );
 }
 

@@ -28,6 +28,78 @@ Kora supports three pricing models:
 
 See the [Kora docs](https://launch.solana.com/docs/kora) for more.
 
+## Using Kora in Your Code
+
+**Step 1: Connect to Kora**
+
+```typescript
+import { KoraClient } from "@solana/kora";
+
+const kora = new KoraClient({
+  rpcUrl: "https://your-kora-server.up.railway.app/",
+});
+
+const { signer_address } = await kora.getPayerSigner();
+```
+
+That's it — you connect to your Kora instance and get the fee payer's address.
+
+**Step 2: Build your instruction**
+
+This is your normal program instruction — nothing Kora-specific here. In our case it's the `make_purchase` instruction from the let-me-buy program:
+
+```typescript
+const purchaseIx = await getMakePurchaseInstructionAsync({
+  signer: buyer,
+  authority: storeAuthority,
+  mint: usdcMint,
+  storeName: "my-cafe",
+  productName: "coffee",
+  tableNumber: 1,
+});
+```
+
+**Step 3: Estimate the fee**
+
+You send a draft transaction to Kora and it tells you the gas cost in your chosen token:
+
+```typescript
+const paymentInfo = await kora.getPaymentInstruction({
+  transaction: estimateWire,
+  fee_token: USDC_MINT,
+  source_wallet: buyer.address,
+});
+// paymentInfo.payment_amount → e.g., 44055 (≈ 0.044 USDC)
+```
+
+Kora returns a payment instruction — a USDC transfer from the buyer to Kora to reimburse the gas cost.
+
+**Step 4: Build the final transaction, sign, and send**
+
+```typescript
+// Bundle: purchase instruction + Kora payment instruction
+// Sign with buyer's key
+// Send to Kora for co-signing
+
+const { signed_transaction } = await kora.signTransaction({
+  transaction: finalWire,
+  signer_key: signer_address,
+});
+
+// Submit to Solana
+const signature = await rpc
+  .sendTransaction(signed_transaction, { encoding: "base64" })
+  .send();
+```
+
+You can also use `signAndSendTransaction` if you don't want to run your own RPC node in the client:
+
+```typescript
+const result = await kora.signAndSendTransaction({ transaction: finalWire });
+```
+
+Kora co-signs as the fee payer, and you submit to the network. The buyer paid USDC, zero SOL.
+
 ## How This Example Works
 
 ```
@@ -198,10 +270,11 @@ See the [Kora operator docs](https://launch.solana.com/docs/kora/getting-started
 │   ├── kora.prod.toml          # Kora RPC server configuration (production)
 │   ├── signers.toml            # Kora signer keypair configuration
 │   └── Dockerfile              # Docker image for deploying Kora
+├── keys/
+│   └── local-test-keys.json    # Fixed test keypairs (deterministic setup)
 ├── src/
 │   ├── idl/
 │   │   └── let_me_buy.json     # Anchor IDL for the on-chain program
-│   ├── build-purchase-tx.ts    # Shared transaction builder for gasless purchases
 │   ├── make-purchase.ts        # Gasless purchase: Kora co-signs, you send (two-step)
 │   ├── make-purchase-fire-and-forget.ts  # Gasless purchase: Kora co-signs & sends (one-step)
 │   ├── live-purchase.ts        # Standalone mainnet gasless purchase
@@ -217,9 +290,7 @@ See the [Kora operator docs](https://launch.solana.com/docs/kora/getting-started
 
 ### Key Files
 
-**`src/build-purchase-tx.ts`** — Shared transaction builder used by the gasless purchase scripts. Uses the Codama-generated client to build the `make_purchase` instruction, estimates the fee via `kora.getPaymentInstruction()`, and returns a signed transaction ready for Kora co-signing.
-
-**`src/make-purchase.ts`** — Two-step gasless purchase. Kora co-signs the transaction, then you send it to Solana yourself. This gives you the transaction signature for confirmation and explorer links.
+**`src/make-purchase.ts`** — Two-step gasless purchase using `@solana/kit-client-rpc` for RPC management and Kora for fee abstraction. Kora co-signs the transaction, then the Kit client sends it to Solana. Returns the transaction signature for confirmation and explorer links.
 
 **`src/make-purchase-fire-and-forget.ts`** — One-step gasless purchase. Kora co-signs AND broadcasts in a single RPC call. Simpler, but does not return a transaction signature.
 
@@ -227,7 +298,7 @@ See the [Kora operator docs](https://launch.solana.com/docs/kora/getting-started
 
 **`src/live-purchase.ts`** — Standalone mainnet gasless purchase against a deployed Kora instance (e.g. Railway).
 
-**`src/local-setup.ts`** — Bootstraps a full local test environment: generates keypairs, airdrops SOL, creates a test USDC mint, initializes a store with a product, and writes all config files.
+**`src/local-setup.ts`** — Bootstraps a full local test environment using fixed keypairs from `keys/local-test-keys.json`. Airdrops SOL, creates the test USDC mint, initializes a store with a product, and writes `.env`. The USDC mint address is always the same, so `kora.toml` never needs updating.
 
 **`clients/js/`** — Codama-generated TypeScript client for the let-me-buy program. Auto-resolves PDAs, ATAs, and program addresses.
 
