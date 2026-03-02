@@ -1,13 +1,16 @@
 /**
  * Local test environment setup for the Kora gasless purchase example.
  *
+ * Uses fixed keypairs from keys/local-test-keys.json so the USDC mint
+ * address is always the same — no need to update kora.toml between runs.
+ *
  * This script:
- * 1. Generates keypairs (Kora signer, buyer, store authority, USDC mint)
+ * 1. Loads keypairs from keys/local-test-keys.json
  * 2. Airdrops SOL to the Kora signer and store authority
  * 3. Creates a local test USDC mint
  * 4. Mints USDC to the buyer
  * 5. Initializes the let-me-buy store with a USDC product
- * 6. Updates kora.toml and .env with the generated values
+ * 6. Writes .env with the keypair values
  *
  * Prerequisites: solana-test-validator running on localhost:8899
  */
@@ -27,7 +30,6 @@ import {
   getSignatureFromTransaction,
   assertIsTransactionWithBlockhashLifetime,
   createKeyPairSignerFromBytes,
-  getBase58Decoder,
   getBase58Encoder,
   address,
   AccountRole,
@@ -60,33 +62,23 @@ const rpc = createSolanaRpc("http://127.0.0.1:8899");
 const rpcSubscriptions = createSolanaRpcSubscriptions("ws://127.0.0.1:8900");
 const airdrop = airdropFactory({ rpc, rpcSubscriptions });
 
-async function generateExportableKeypair(): Promise<{
+interface TestKeys {
+  [name: string]: { address: string; secretKeyB58: string };
+}
+
+async function loadTestKeys(): Promise<TestKeys> {
+  const keysPath = path.join(process.cwd(), "keys", "local-test-keys.json");
+  const raw = await readFile(keysPath, "utf-8");
+  return JSON.parse(raw);
+}
+
+async function loadKeypair(secretKeyB58: string): Promise<{
   signer: KeyPairSigner;
   secretKeyB58: string;
 }> {
-  const keyPair = await crypto.subtle.generateKey("Ed25519", true, [
-    "sign",
-    "verify",
-  ]);
-
-  const pkcs8 = new Uint8Array(
-    await crypto.subtle.exportKey("pkcs8", keyPair.privateKey)
-  );
-  const rawPrivateKey = pkcs8.slice(-32);
-
-  const publicKeyBytes = new Uint8Array(
-    await crypto.subtle.exportKey("raw", keyPair.publicKey)
-  );
-
-  const solanaSecretKey = new Uint8Array(64);
-  solanaSecretKey.set(rawPrivateKey, 0);
-  solanaSecretKey.set(publicKeyBytes, 32);
-
-  const secretKeyB58 = getBase58Decoder().decode(solanaSecretKey);
   const signer = await createKeyPairSignerFromBytes(
     getBase58Encoder().encode(secretKeyB58)
   );
-
   return { signer, secretKeyB58 };
 }
 
@@ -138,12 +130,14 @@ function encodeU64LE(value: number): Uint8Array {
 async function main() {
   console.log("\n=== Local Setup for Kora Gasless Purchase ===\n");
 
-  // 1. Generate keypairs (extractable so we can write them to .env)
-  console.log("[1/6] Generating keypairs...");
-  const kora = await generateExportableKeypair();
-  const buyerKp = await generateExportableKeypair();
-  const storeAuth = await generateExportableKeypair();
-  const usdcKp = await generateExportableKeypair();
+  // 1. Load fixed test keypairs from keys/local-test-keys.json
+  console.log("[1/6] Loading test keypairs from keys/local-test-keys.json...");
+  const testKeys = await loadTestKeys();
+
+  const kora = await loadKeypair(testKeys.koraSigner.secretKeyB58);
+  const buyerKp = await loadKeypair(testKeys.buyer.secretKeyB58);
+  const storeAuth = await loadKeypair(testKeys.storeAuthority.secretKeyB58);
+  const usdcKp = await loadKeypair(testKeys.usdcMint.secretKeyB58);
 
   const koraSigner = kora.signer;
   const buyer = buyerKp.signer;
@@ -315,13 +309,6 @@ USDC_MINT=${usdcMint.address}
 `;
   await writeFile(path.join(process.cwd(), ".env"), envContent);
   console.log("  .env written");
-
-  // Update server/kora.toml with actual USDC mint
-  const koraTomlPath = path.join(process.cwd(), "server", "kora.toml");
-  let koraToml = await readFile(koraTomlPath, "utf-8");
-  koraToml = koraToml.replace(/PLACEHOLDER_USDC_MINT/g, usdcMint.address);
-  await writeFile(koraTomlPath, koraToml);
-  console.log("  server/kora.toml updated with USDC mint");
 
   // Print the Kora signer key for export
   console.log("\n=== Setup Complete ===\n");

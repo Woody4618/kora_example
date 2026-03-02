@@ -46,13 +46,13 @@ allowed_programs = [
   "BUYuxRfhCMWavaUWxhGtPP3ksKEDZxCD5gzknk3JfAya", # let-me-buy program
 ]
 
-# Updated by `pnpm run setup` for local testing, or set manually for mainnet
+# Fixed local test USDC mint — matches keys/local-test-keys.json
 allowed_tokens = [
-  "8fnuqCuNaXgCLbSL8FajF1aPEmBq9mptoyNCni7AEi3G",
+  "DAzBAymK3eyfCgjSb7VLLxD3JY9YaM5mj5ScuK7Aemfx",
 ]
 
 allowed_spl_paid_tokens = [
-  "8fnuqCuNaXgCLbSL8FajF1aPEmBq9mptoyNCni7AEi3G",
+  "DAzBAymK3eyfCgjSb7VLLxD3JY9YaM5mj5ScuK7Aemfx",
 ]
 
 disallowed_accounts = []

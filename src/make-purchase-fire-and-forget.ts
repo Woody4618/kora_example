@@ -4,24 +4,135 @@
  * Kora co-signs AND broadcasts the transaction in a single RPC call.
  * Simpler, but does not return a transaction signature for confirmation.
  */
-import { buildPurchaseTransaction } from "./build-purchase-tx.js";
+import { KoraClient } from "@solana/kora";
+import {
+  createKeyPairSignerFromBytes,
+  getBase58Encoder,
+  createNoopSigner,
+  address,
+  getBase64EncodedWireTransaction,
+  partiallySignTransactionMessageWithSigners,
+  Blockhash,
+  MicroLamports,
+  Instruction,
+  pipe,
+  createTransactionMessage,
+  setTransactionMessageFeePayerSigner,
+  setTransactionMessageLifetimeUsingBlockhash,
+  appendTransactionMessageInstructions,
+} from "@solana/kit";
+import {
+  updateOrAppendSetComputeUnitLimitInstruction,
+  updateOrAppendSetComputeUnitPriceInstruction,
+} from "@solana-program/compute-budget";
+import { getMakePurchaseInstructionAsync } from "../clients/js/src/generated/index.js";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const USDC_MINT = process.env.USDC_MINT ?? "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const KORA_RPC_URL = process.env.KORA_RPC_URL ?? "http://localhost:8080/";
+const COMPUTE_UNIT_PRICE = 100_000n as MicroLamports;
+const COMPUTE_UNIT_LIMIT = 300_000;
+
+function stripSignerMeta(ix: Instruction): Instruction {
+  if (!ix.accounts) return ix;
+  return {
+    ...ix,
+    accounts: ix.accounts.map((meta) => ({ address: meta.address, role: meta.role })),
+  };
+}
+
+function buildTxMessage(
+  feePayer: ReturnType<typeof createNoopSigner>,
+  blockhash: string,
+  instructions: Instruction[],
+) {
+  return pipe(
+    createTransactionMessage({ version: 0 }),
+    (tx) => setTransactionMessageFeePayerSigner(feePayer, tx),
+    (tx) => setTransactionMessageLifetimeUsingBlockhash(
+      { blockhash: blockhash as Blockhash, lastValidBlockHeight: 0n },
+      tx,
+    ),
+    (tx) => updateOrAppendSetComputeUnitPriceInstruction(COMPUTE_UNIT_PRICE, tx),
+    (tx) => updateOrAppendSetComputeUnitLimitInstruction(COMPUTE_UNIT_LIMIT, tx),
+    (tx) => appendTransactionMessageInstructions(instructions, tx),
+  );
+}
 
 async function main() {
-  const { transaction, kora } = await buildPurchaseTransaction();
+  console.log("\n========================================");
+  console.log("  Kora Gasless Purchase (fire-and-forget)");
+  console.log("========================================\n");
 
-  console.log("\n[6/6] Sending to Kora for co-signing & broadcast");
+  const storeName = process.env.STORE_NAME;
+  const productName = process.env.PRODUCT_NAME;
+  const tableNumber = Number(process.env.TABLE_NUMBER ?? "1");
+  const storeAuthority = process.env.STORE_AUTHORITY;
+  if (!storeName || !productName || !storeAuthority) {
+    throw new Error("Missing STORE_NAME, PRODUCT_NAME, or STORE_AUTHORITY in .env");
+  }
 
-  const result = await kora.signAndSendTransaction({ transaction });
-  console.log("  Kora co-signed and sent the transaction");
-  console.log("  Signer:", result.signer_pubkey);
+  const secret = process.env.BUYER_KEYPAIR;
+  if (!secret) throw new Error("BUYER_KEYPAIR not set in .env");
+
+  // 1. Set up clients
+  console.log("[1/4] Setting up clients");
+  const buyer = await createKeyPairSignerFromBytes(getBase58Encoder().encode(secret));
+  const kora = new KoraClient({ rpcUrl: KORA_RPC_URL });
+  const { signer_address } = await kora.getPayerSigner();
+  const feePayer = createNoopSigner(address(signer_address));
+  console.log("  Buyer:", buyer.address);
+  console.log("  Kora fee payer:", signer_address);
+
+  // 2. Build the purchase instruction + estimate fee
+  console.log("\n[2/4] Building instruction & estimating fee");
+  console.log("  Store:", storeName, "| Product:", productName);
+
+  const purchaseIx = await getMakePurchaseInstructionAsync({
+    signer: buyer,
+    authority: address(storeAuthority),
+    mint: address(USDC_MINT),
+    storeName,
+    productName,
+    tableNumber,
+  });
+
+  const estimateBlockhash = await kora.getBlockhash();
+  const estimateTx = buildTxMessage(feePayer, estimateBlockhash.blockhash, [purchaseIx]);
+  const estimateWire = getBase64EncodedWireTransaction(
+    await partiallySignTransactionMessageWithSigners(estimateTx),
+  );
+
+  const paymentInfo = await kora.getPaymentInstruction({
+    transaction: estimateWire,
+    fee_token: USDC_MINT,
+    source_wallet: buyer.address,
+  });
+  console.log("  Fee:", paymentInfo.payment_amount.toString(), "USDC token units");
+
+  // 3. Build final transaction with payment
+  console.log("\n[3/4] Building final transaction");
+  const finalBlockhash = await kora.getBlockhash();
+  const finalTx = buildTxMessage(feePayer, finalBlockhash.blockhash, [
+    purchaseIx,
+    stripSignerMeta(paymentInfo.payment_instruction),
+  ]);
+  const finalWire = getBase64EncodedWireTransaction(
+    await partiallySignTransactionMessageWithSigners(finalTx),
+  );
+
+  // 4. Kora co-signs and sends in one step
+  console.log("\n[4/4] Sending to Kora for co-signing & broadcast");
+  const result = await kora.signAndSendTransaction({ transaction: finalWire });
 
   console.log("\n========================================");
   console.log("  SUCCESS — Purchase sent!");
   console.log("========================================");
-  console.log(
-    "\nNote: signAndSendTransaction does not return the tx signature.",
-    "\nUse the two-step 'make-purchase' script if you need confirmation."
-  );
+  console.log("\nSigner:", result.signer_pubkey);
+  console.log("Note: signAndSendTransaction does not return the tx signature.");
+  console.log("Use 'pnpm run purchase' for confirmation + explorer link.");
 }
 
 main().catch((err) => {

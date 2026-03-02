@@ -4,13 +4,16 @@
  * This shows how clean program interaction becomes with the plugin pattern —
  * no manual PDA derivation, no Borsh encoding, just typed function calls.
  * Runs against the local test validator (normal tx, no Kora).
+ *
+ * Uses the new @solana/kit-client-rpc package which bundles all Kit plugins
+ * into a single pre-configured client with skipPreflight support.
  */
 import {
   createKeyPairSignerFromBytes,
   getBase58Encoder,
   address,
 } from "@solana/kit";
-import { createDefaultRpcClient } from "@solana/kit-plugins";
+import { createClient } from "@solana/kit-client-rpc";
 import { letMeBuyProgram } from "../clients/js/src/generated/index.js";
 import dotenv from "dotenv";
 
@@ -43,10 +46,11 @@ async function main() {
 
   console.log("\nSending makePurchase via plugin...\n");
 
-  const client = createDefaultRpcClient({
+  const client = createClient({
     url: rpcUrl,
-    payer: payer,
+    payer,
     rpcSubscriptionsConfig: { url: wsUrl },
+    skipPreflight: true,
   }).use(letMeBuyProgram());
 
   const result = await client.letMeBuy.instructions

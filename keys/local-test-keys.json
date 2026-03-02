@@ -1,0 +1,18 @@
+{
+  "usdcMint": {
+    "address": "DAzBAymK3eyfCgjSb7VLLxD3JY9YaM5mj5ScuK7Aemfx",
+    "secretKeyB58": "26PKbDsReqGZ5oo55BGK6Eg5hH9p7jhKw79uV1h9QE4wHQhHsx7MPHE2xuJEVuK7oxp6so5AEXvcuj1x5RZyKXmU"
+  },
+  "koraSigner": {
+    "address": "6qsdSHSB4mNGMb56LaoDY7yeTPMVJhBFDXZGd4uJzDNx",
+    "secretKeyB58": "4odXYhNBHqNZivDMvf39cUTSt4BDVYKJhWhb2KQzwMkSCfc6r8tYAcAbfmy1MTuSfC7t2DcBEhhvx6rFmSwgVEhn"
+  },
+  "buyer": {
+    "address": "84fW1zKJDWx35BbTztvkmztJAzjUNMczTxmVVdMRFMe5",
+    "secretKeyB58": "4WBvHNpThPNpVdFgCvq8Qxt3JAv1xYEFqY7K23Bj94mxPe25wz2zL9hxtN9V5atu5Hxa5K4zdxFpTakQUfTbePPj"
+  },
+  "storeAuthority": {
+    "address": "DQqbNjmV6LZbcr2Yx5tzRNuV2zqhvJUi1NeeNVXbxtkk",
+    "secretKeyB58": "5TfqiX2MJCwC62jTqhfHSXszCs2YWcrUz8sdYwHh63mKWPdygepgq8zNyHZAymHirMonogwehPdY1DRv6D6E8jf2"
+  }
+}

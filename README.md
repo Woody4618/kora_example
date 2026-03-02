@@ -4,7 +4,31 @@ A TypeScript example demonstrating **gasless Solana transactions** using [Kora](
 
 The buyer **never needs SOL**. Kora pays the transaction fee and the buyer reimburses Kora in USDC.
 
-## How It Works
+## What is Kora?
+
+[Kora](https://github.com/solana-foundation/kora) is an open-source signing infrastructure by the Solana Foundation that enables **fee abstraction** on Solana. It lets users pay transaction fees in SPL tokens (like USDC) instead of SOL — or have fees sponsored entirely.
+
+```
+┌─────────────┐     ┌──────────────┐     ┌──────────┐
+│  Your dApp  │────▶│  Kora Server │────▶│  Solana  │
+│  (client)   │     │  (fee payer) │     │  Network │
+└─────────────┘     └──────────────┘     └──────────┘
+```
+
+1. **Your dApp** builds a transaction and sets Kora's address as the fee payer
+2. **Kora** validates the transaction against your security rules, then co-signs as the fee payer
+3. The signed transaction is broadcast to the **Solana network**
+
+Kora doesn't custody funds — it only signs as the fee payer. The user always signs their own transaction and maintains full control. Operators configure exactly which programs, tokens, and spending limits are allowed.
+
+Kora supports three pricing models:
+- **Margin** — percentage markup on gas (e.g. 10%). The operator earns revenue on every transaction.
+- **Fixed** — flat fee in a specific token
+- **Free** — operator sponsors all fees, the user pays nothing
+
+See the [Kora docs](https://launch.solana.com/docs/kora) for more.
+
+## How This Example Works
 
 ```
 Buyer (has USDC, no SOL)
@@ -168,32 +192,44 @@ See the [Kora operator docs](https://launch.solana.com/docs/kora/getting-started
 ## Project Structure
 
 ```
+├── clients/js/src/generated/   # Codama-generated TypeScript client for let-me-buy
 ├── server/
-│   ├── kora.toml              # Kora RPC server configuration
-│   └── signers.toml           # Kora signer keypair configuration
+│   ├── kora.toml               # Kora RPC server configuration (local)
+│   ├── kora.prod.toml          # Kora RPC server configuration (production)
+│   ├── signers.toml            # Kora signer keypair configuration
+│   └── Dockerfile              # Docker image for deploying Kora
 ├── src/
 │   ├── idl/
-│   │   └── let_me_buy.json    # Anchor IDL for the on-chain program
-│   ├── program.ts             # Instruction builder for make_purchase
-│   ├── make-purchase.ts       # Main script: gasless purchase via Kora
-│   └── local-setup.ts         # Local test environment setup script
-├── .env.example               # Environment variable template
+│   │   └── let_me_buy.json     # Anchor IDL for the on-chain program
+│   ├── build-purchase-tx.ts    # Shared transaction builder for gasless purchases
+│   ├── make-purchase.ts        # Gasless purchase: Kora co-signs, you send (two-step)
+│   ├── make-purchase-fire-and-forget.ts  # Gasless purchase: Kora co-signs & sends (one-step)
+│   ├── live-purchase.ts        # Standalone mainnet gasless purchase
+│   ├── plugin-demo.ts          # Kit plugin demo (no Kora, local validator)
+│   ├── program.ts              # Manual instruction builder (legacy)
+│   └── local-setup.ts          # Local test environment setup script
+├── scripts/
+│   └── generate-client.ts      # Codama client generation script
+├── .env.example                # Environment variable template
 ├── package.json
 └── tsconfig.json
 ```
 
 ### Key Files
 
-**`src/program.ts`** — Builds the `make_purchase` instruction by manually encoding the Anchor discriminator and borsh-serialized arguments. Derives all required accounts (receipts PDA, buyer/authority ATAs, etc.) using `@solana/kit` v6.
+**`src/build-purchase-tx.ts`** — Shared transaction builder used by the gasless purchase scripts. Uses the Codama-generated client to build the `make_purchase` instruction, estimates the fee via `kora.getPaymentInstruction()`, and returns a signed transaction ready for Kora co-signing.
 
-**`src/make-purchase.ts`** — The main example. Follows the [Kora full-demo pattern](https://github.com/solana-foundation/kora/blob/main/examples/getting-started/demo/client/src/full-demo.ts):
-1. Builds the program instruction
-2. Creates a temporary transaction to estimate fees via `kora.getPaymentInstruction()`
-3. Builds the final transaction with both the program instruction and the USDC payment to Kora
-4. Partially signs with the buyer's keypair
-5. Sends to Kora for co-signing, then submits to the network
+**`src/make-purchase.ts`** — Two-step gasless purchase. Kora co-signs the transaction, then you send it to Solana yourself. This gives you the transaction signature for confirmation and explorer links.
+
+**`src/make-purchase-fire-and-forget.ts`** — One-step gasless purchase. Kora co-signs AND broadcasts in a single RPC call. Simpler, but does not return a transaction signature.
+
+**`src/plugin-demo.ts`** — Demonstrates the [`@solana/kit-client-rpc`](https://www.npmjs.com/package/@solana/kit-client-rpc) plugin pattern with the Codama-generated let-me-buy client. No Kora — runs directly against a local test validator. Shows how clean program interaction becomes with typed function calls, no manual PDA derivation or Borsh encoding.
+
+**`src/live-purchase.ts`** — Standalone mainnet gasless purchase against a deployed Kora instance (e.g. Railway).
 
 **`src/local-setup.ts`** — Bootstraps a full local test environment: generates keypairs, airdrops SOL, creates a test USDC mint, initializes a store with a product, and writes all config files.
+
+**`clients/js/`** — Codama-generated TypeScript client for the let-me-buy program. Auto-resolves PDAs, ATAs, and program addresses.
 
 ## Notes
 

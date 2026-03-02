@@ -1,5 +1,6 @@
 node_modules/
 dist/
 .env
+.env.live
 .kora-signer-key
 test-ledger/
