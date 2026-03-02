@@ -77,9 +77,16 @@ Kora returns a payment instruction — a USDC transfer from the buyer to Kora to
 **Step 4: Build the final transaction, sign, and send**
 
 ```typescript
-// Bundle: purchase instruction + Kora payment instruction
-// Sign with buyer's key
-// Send to Kora for co-signing
+// Bundle both instructions into one transaction
+const finalTx = buildTxMessage(feePayer, blockhash, [
+  purchaseIx,
+  paymentInfo.payment_instruction,
+]);
+
+// Buyer signs, then send to Kora for co-signing
+const finalWire = getBase64EncodedWireTransaction(
+  await partiallySignTransactionMessageWithSigners(finalTx),
+);
 
 const { signed_transaction } = await kora.signTransaction({
   transaction: finalWire,
