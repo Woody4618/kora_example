@@ -37,8 +37,10 @@ import dotenv from "dotenv";
 dotenv.config({ path: ".env.live" });
 
 const KORA_RPC_URL = "https://kora-example-1-production.up.railway.app/";
-const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
-const SOLANA_WS_URL = process.env.SOLANA_WS_URL ?? "wss://api.mainnet-beta.solana.com";
+const SOLANA_RPC_URL =
+  process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
+const SOLANA_WS_URL =
+  process.env.SOLANA_WS_URL ?? "wss://api.mainnet-beta.solana.com";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const COMPUTE_UNIT_PRICE = 100_000n as MicroLamports;
 const COMPUTE_UNIT_LIMIT = 300_000;
@@ -47,7 +49,10 @@ function stripSignerMeta(ix: Instruction): Instruction {
   if (!ix.accounts) return ix;
   return {
     ...ix,
-    accounts: ix.accounts.map((meta) => ({ address: meta.address, role: meta.role })),
+    accounts: ix.accounts.map((meta) => ({
+      address: meta.address,
+      role: meta.role,
+    })),
   };
 }
 
@@ -59,12 +64,15 @@ function buildTxMessage(
   return pipe(
     createTransactionMessage({ version: 0 }),
     (tx) => setTransactionMessageFeePayerSigner(feePayer, tx),
-    (tx) => setTransactionMessageLifetimeUsingBlockhash(
-      { blockhash: blockhash as Blockhash, lastValidBlockHeight: 0n },
-      tx,
-    ),
-    (tx) => updateOrAppendSetComputeUnitPriceInstruction(COMPUTE_UNIT_PRICE, tx),
-    (tx) => updateOrAppendSetComputeUnitLimitInstruction(COMPUTE_UNIT_LIMIT, tx),
+    (tx) =>
+      setTransactionMessageLifetimeUsingBlockhash(
+        { blockhash: blockhash as Blockhash, lastValidBlockHeight: 0n },
+        tx,
+      ),
+    (tx) =>
+      updateOrAppendSetComputeUnitPriceInstruction(COMPUTE_UNIT_PRICE, tx),
+    (tx) =>
+      updateOrAppendSetComputeUnitLimitInstruction(COMPUTE_UNIT_LIMIT, tx),
     (tx) => appendTransactionMessageInstructions(instructions, tx),
   );
 }
@@ -88,7 +96,9 @@ async function main() {
 
   // 1. Set up clients
   console.log("[1/5] Setting up clients");
-  const buyer = await createKeyPairSignerFromBytes(getBase58Encoder().encode(secret));
+  const buyer = await createKeyPairSignerFromBytes(
+    getBase58Encoder().encode(secret),
+  );
   const kora = new KoraClient({ rpcUrl: KORA_RPC_URL });
   const client = createClient({
     url: SOLANA_RPC_URL,
@@ -103,7 +113,14 @@ async function main() {
 
   // 2. Build the purchase instruction
   console.log("\n[2/5] Building make_purchase instruction");
-  console.log("  Store:", storeName, "| Product:", productName, "| Table:", tableNumber);
+  console.log(
+    "  Store:",
+    storeName,
+    "| Product:",
+    productName,
+    "| Table:",
+    tableNumber,
+  );
 
   const purchaseIx = await getMakePurchaseInstructionAsync({
     signer: buyer,
@@ -128,7 +145,11 @@ async function main() {
     fee_token: USDC_MINT,
     source_wallet: buyer.address,
   });
-  console.log("  Fee:", paymentInfo.payment_amount.toString(), "USDC token units");
+  console.log(
+    "  Fee:",
+    paymentInfo.payment_amount.toString(),
+    "USDC token units",
+  );
 
   // 4. Build the final transaction with payment
   console.log("\n[4/5] Building final transaction");
@@ -137,7 +158,7 @@ async function main() {
     await partiallySignTransactionMessageWithSigners(
       buildTxMessage(feePayer, finalBlockhash.blockhash, [
         purchaseIx,
-        stripSignerMeta(paymentInfo.payment_instruction),
+        (paymentInfo.payment_instruction),
       ]),
     ),
   );
@@ -150,7 +171,9 @@ async function main() {
   });
 
   const signature = await client.rpc
-    .sendTransaction(signed_transaction as Base64EncodedWireTransaction, { encoding: "base64" })
+    .sendTransaction(signed_transaction as Base64EncodedWireTransaction, {
+      encoding: "base64",
+    })
     .send();
 
   console.log("  Confirming...");

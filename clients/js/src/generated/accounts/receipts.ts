@@ -55,7 +55,7 @@ import {
   type ProductsArgs,
   type Receipt,
   type ReceiptArgs,
-} from "../types";
+} from "../types/index.js";
 
 export const RECEIPTS_DISCRIMINATOR = new Uint8Array([
   222, 245, 237, 64, 59, 49, 29, 246,

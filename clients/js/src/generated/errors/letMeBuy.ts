@@ -12,7 +12,7 @@ import {
   type SOLANA_ERROR__INSTRUCTION_ERROR__CUSTOM,
   type SolanaError,
 } from "@solana/kit";
-import { LET_ME_BUY_PROGRAM_ADDRESS } from "../programs";
+import { LET_ME_BUY_PROGRAM_ADDRESS } from "../programs/index.js";
 
 /** InvalidTreasury: InvalidTreasury */
 export const LET_ME_BUY_ERROR__INVALID_TREASURY = 0x1770; // 6000

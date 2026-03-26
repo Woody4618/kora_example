@@ -35,7 +35,7 @@ import {
   getReceiptsCodec,
   type Receipts,
   type ReceiptsArgs,
-} from "../accounts";
+} from "../accounts/index.js";
 import {
   getAddProductInstructionAsync,
   getDeleteProductInstructionAsync,
@@ -69,7 +69,7 @@ import {
   type ParsedUpdateTelegramChannelInstruction,
   type UpdateDetailsAsyncInput,
   type UpdateTelegramChannelAsyncInput,
-} from "../instructions";
+} from "../instructions/index.js";
 
 export const LET_ME_BUY_PROGRAM_ADDRESS =
   "BUYuxRfhCMWavaUWxhGtPP3ksKEDZxCD5gzknk3JfAya" as Address<"BUYuxRfhCMWavaUWxhGtPP3ksKEDZxCD5gzknk3JfAya">;

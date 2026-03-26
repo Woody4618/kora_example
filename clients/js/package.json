@@ -13,5 +13,6 @@
   },
   "dependencies": {
     "@solana/program-client-core": "^6.1.0"
-  }
+  },
+  "type": "module"
 }

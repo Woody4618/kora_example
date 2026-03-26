@@ -46,7 +46,7 @@ import {
   getNonNullResolvedInstructionInput,
   type ResolvedInstructionAccount,
 } from "@solana/program-client-core";
-import { LET_ME_BUY_PROGRAM_ADDRESS } from "../programs";
+import { LET_ME_BUY_PROGRAM_ADDRESS } from "../programs/index.js";
 
 export const ADD_PRODUCT_DISCRIMINATOR = new Uint8Array([
   0, 219, 137, 36, 105, 180, 164, 93,

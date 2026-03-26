@@ -25,6 +25,11 @@ import {
   updateOrAppendSetComputeUnitLimitInstruction,
   updateOrAppendSetComputeUnitPriceInstruction,
 } from "@solana-program/compute-budget";
+import {
+  findAssociatedTokenPda,
+  getTransferInstruction,
+  TOKEN_PROGRAM_ADDRESS,
+} from "@solana-program/token";
 import { getMakePurchaseInstructionAsync } from "../clients/js/src/generated/index.js";
 import dotenv from "dotenv";
 
@@ -34,14 +39,6 @@ const USDC_MINT = process.env.USDC_MINT ?? "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGk
 const KORA_RPC_URL = process.env.KORA_RPC_URL ?? "http://localhost:8080/";
 const COMPUTE_UNIT_PRICE = 100_000n as MicroLamports;
 const COMPUTE_UNIT_LIMIT = 300_000;
-
-function stripSignerMeta(ix: Instruction): Instruction {
-  if (!ix.accounts) return ix;
-  return {
-    ...ix,
-    accounts: ix.accounts.map((meta) => ({ address: meta.address, role: meta.role })),
-  };
-}
 
 function buildTxMessage(
   feePayer: ReturnType<typeof createNoopSigner>,
@@ -105,19 +102,28 @@ async function main() {
     await partiallySignTransactionMessageWithSigners(estimateTx),
   );
 
-  const paymentInfo = await kora.getPaymentInstruction({
+  const feeEstimate = await kora.estimateTransactionFee({
     transaction: estimateWire,
     fee_token: USDC_MINT,
-    source_wallet: buyer.address,
   });
-  console.log("  Fee:", paymentInfo.payment_amount.toString(), "USDC token units");
+  console.log("  Fee:", feeEstimate.fee_in_token.toString(), "USDC token units");
 
   // 3. Build final transaction with payment
   console.log("\n[3/4] Building final transaction");
+  const mint = address(USDC_MINT);
+  const [sourceAta] = await findAssociatedTokenPda({ mint, owner: buyer.address, tokenProgram: TOKEN_PROGRAM_ADDRESS });
+  const [destAta] = await findAssociatedTokenPda({ mint, owner: address(feeEstimate.payment_address), tokenProgram: TOKEN_PROGRAM_ADDRESS });
+  const paymentIx = getTransferInstruction({
+    authority: buyer,
+    source: sourceAta,
+    destination: destAta,
+    amount: feeEstimate.fee_in_token,
+  });
+
   const finalBlockhash = await kora.getBlockhash();
   const finalTx = buildTxMessage(feePayer, finalBlockhash.blockhash, [
     purchaseIx,
-    stripSignerMeta(paymentInfo.payment_instruction),
+    paymentIx,
   ]);
   const finalWire = getBase64EncodedWireTransaction(
     await partiallySignTransactionMessageWithSigners(finalTx),

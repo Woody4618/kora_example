@@ -43,7 +43,7 @@ import {
   getNonNullResolvedInstructionInput,
   type ResolvedInstructionAccount,
 } from "@solana/program-client-core";
-import { LET_ME_BUY_PROGRAM_ADDRESS } from "../programs";
+import { LET_ME_BUY_PROGRAM_ADDRESS } from "../programs/index.js";
 
 export const UPDATE_TELEGRAM_CHANNEL_DISCRIMINATOR = new Uint8Array([
   125, 26, 242, 114, 17, 12, 103, 200,

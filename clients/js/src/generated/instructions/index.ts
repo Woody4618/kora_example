@@ -6,11 +6,11 @@
  * @see https://github.com/codama-idl/codama
  */
 
-export * from "./addProduct";
-export * from "./deleteProduct";
-export * from "./deleteStore";
-export * from "./initialize";
-export * from "./makePurchase";
-export * from "./markAsDelivered";
-export * from "./updateDetails";
-export * from "./updateTelegramChannel";
+export * from "./addProduct.js";
+export * from "./deleteProduct.js";
+export * from "./deleteStore.js";
+export * from "./initialize.js";
+export * from "./makePurchase.js";
+export * from "./markAsDelivered.js";
+export * from "./updateDetails.js";
+export * from "./updateTelegramChannel.js";

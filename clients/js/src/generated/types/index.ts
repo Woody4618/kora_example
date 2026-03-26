@@ -6,6 +6,6 @@
  * @see https://github.com/codama-idl/codama
  */
 
-export * from "./products";
-export * from "./purchaseMade";
-export * from "./receipt";
+export * from "./products.js";
+export * from "./purchaseMade.js";
+export * from "./receipt.js";

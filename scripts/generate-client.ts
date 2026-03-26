@@ -17,11 +17,7 @@ const rootNode = rootNodeFromAnchor(idl);
 const codama = createFromRoot(rootNode);
 
 const outputBase = "clients/js";
-await codama.accept(
-  renderVisitor(outputBase, { syncPackageJson: true, deleteFolderBeforeRendering: false })
-);
 
-// Add .js extensions to relative imports (required for nodenext moduleResolution)
 function addJsExtensions(dir: string) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
@@ -45,11 +41,20 @@ function addJsExtensions(dir: string) {
     }
   }
 }
-addJsExtensions(join(outputBase, "src/generated"));
 
-const pkgPath = join(outputBase, "package.json");
-const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
-pkg.type = "module";
-writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+async function generate() {
+  await codama.accept(
+    renderVisitor(outputBase, { syncPackageJson: true, deleteFolderBeforeRendering: false })
+  );
 
-console.log(`Generated client in ${outputBase}/src/generated/`);
+  addJsExtensions(join(outputBase, "src/generated"));
+
+  const pkgPath = join(outputBase, "package.json");
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
+  pkg.type = "module";
+  writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+
+  console.log(`Generated client in ${outputBase}/src/generated/`);
+}
+
+generate();

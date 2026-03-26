@@ -6,4 +6,4 @@
  * @see https://github.com/codama-idl/codama
  */
 
-export * from "./letMeBuy";
+export * from "./letMeBuy.js";
